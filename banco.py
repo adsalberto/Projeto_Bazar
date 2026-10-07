@@ -87,9 +87,16 @@ def inicializar_banco():
             tamanho TEXT,
             conservacao TEXT,
             doador TEXT,
-            status TEXT NOT NULL DEFAULT 'Disponível'
+            status TEXT NOT NULL DEFAULT 'Disponível',
+            desconto_percentual REAL NOT NULL DEFAULT 20.0
         )
     """)
+
+    # Migração: mantém o desconto padrão de 20% para roupas usadas já cadastradas.
+    cursor.execute("PRAGMA table_info(produtos)")
+    cols_produtos = [c[1] for c in cursor.fetchall()]
+    if 'desconto_percentual' not in cols_produtos:
+        cursor.execute("ALTER TABLE produtos ADD COLUMN desconto_percentual REAL NOT NULL DEFAULT 20.0")
 
     # Tabela de Vendas (Com suporte a parcelamento)
     cursor.execute("""
@@ -213,13 +220,14 @@ def salvar_produto(produto) -> int:
     tamanho = getattr(produto, 'tamanho', None)
     conservacao = getattr(produto, 'conservacao', None)
     doador = getattr(produto, 'doador', None)
+    desconto_percentual = getattr(produto, 'desconto_percentual', 20.0)
 
     cursor.execute("""
-        INSERT INTO produtos (nome, preco_base, categoria, tipo, tamanho, conservacao, doador, status)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        INSERT INTO produtos (nome, preco_base, categoria, tipo, tamanho, conservacao, doador, status, desconto_percentual)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
     """, (
         produto.nome, produto.preco_base, produto.categoria, produto.tipo,
-        tamanho, conservacao, doador, produto.status
+        tamanho, conservacao, doador, produto.status, desconto_percentual
     ))
     conn.commit()
     p_id = cursor.lastrowid

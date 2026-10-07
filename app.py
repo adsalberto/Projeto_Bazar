@@ -21,6 +21,13 @@ import banco
 # Configuração global de tema da interface
 ctk.set_appearance_mode("Dark")
 ctk.set_default_color_theme("blue")
+OPCOES_DESCONTO_VENDA = ["Sem desconto"] + [f"{percentual}%" for percentual in range(5, 51, 5)]
+CORES_TEMA = {
+    "Azul": ("#1F6AA5", "#144870", "white"),
+    "Verde": ("#2E8B57", "#21633E", "white"),
+    "Laranja": ("#D97706", "#A95705", "white"),
+    "Bege": ("#E8D9B5", "#CDB98D", "#302A20")
+}
 
 
 class TelaLogin(ctk.CTkFrame):
@@ -206,6 +213,7 @@ class AplicacaoBazar(ctk.CTk):
         self.carrinho = []
         self.meta_arrecadacao = 2000.00
         self.caminho_logo_atual = ""
+        self.cor_tema = "Azul"
 
         self.frame_login = TelaLogin(self, self.iniciar_sistema_principal)
 
@@ -235,6 +243,7 @@ class AplicacaoBazar(ctk.CTk):
         self.entry_preco.delete(0, "end")
         self.entry_doador.delete(0, "end")
         self.entry_tipo_custom.delete(0, "end")
+        self.combo_desconto.set("20%")
 
     def iniciar_sistema_principal(self, usuario: Usuario):
         self.usuario_atual = usuario
@@ -281,6 +290,24 @@ class AplicacaoBazar(ctk.CTk):
         ctk.CTkLabel(self.sidebar, text="Aparência / Tema:").pack(anchor="w", padx=15, pady=(10, 2))
         self.switch_tema = ctk.CTkOptionMenu(self.sidebar, values=["Dark", "Light", "System"], command=self.mudar_tema)
         self.switch_tema.pack(padx=15, pady=(0, 15))
+
+        ctk.CTkLabel(
+            self.sidebar,
+            text="Sistema acompanha o modo claro/escuro do Windows.",
+            font=ctk.CTkFont(size=10),
+            text_color="gray",
+            wraplength=185,
+            justify="left"
+        ).pack(anchor="w", padx=15, pady=(0, 8))
+
+        ctk.CTkLabel(self.sidebar, text="Cor de destaque:").pack(anchor="w", padx=15, pady=(2, 2))
+        self.switch_cor_tema = ctk.CTkOptionMenu(
+            self.sidebar,
+            values=list(CORES_TEMA),
+            command=self.mudar_cor_tema
+        )
+        self.switch_cor_tema.set(self.cor_tema)
+        self.switch_cor_tema.pack(padx=15, pady=(0, 12))
 
         frame_user_box = ctk.CTkFrame(self.sidebar, fg_color="transparent")
         frame_user_box.pack(side="bottom", fill="x", padx=15, pady=15)
@@ -396,8 +423,25 @@ class AplicacaoBazar(ctk.CTk):
             f_row = ctk.CTkFrame(self.scroll_carrinho)
             f_row.pack(fill="x", padx=5, pady=2)
 
-            txt = f"{item['nome']} - R$ {item['valor_final']:.2f}"
-            ctk.CTkLabel(f_row, text=txt, wraplength=220, justify="left").pack(side="left", padx=10, pady=5)
+            txt = (
+                f"{item['nome']}\n"
+                f"Preço atual: R$ {item['valor_original']:.2f} | "
+                f"Com desconto: R$ {item['valor_final']:.2f}"
+            )
+            ctk.CTkLabel(f_row, text=txt, wraplength=180, justify="left").pack(
+                side="left", padx=10, pady=5, fill="x", expand=True
+            )
+
+            combo_desconto = ctk.CTkOptionMenu(
+                f_row,
+                values=OPCOES_DESCONTO_VENDA,
+                width=105,
+                command=lambda selecao, i=idx: self.aplicar_desconto_venda(i, selecao)
+            )
+            combo_desconto.set(
+                f"{item['desconto_venda']}%" if item['desconto_venda'] else "Sem desconto"
+            )
+            combo_desconto.pack(side="right", padx=5, pady=5)
 
             ctk.CTkButton(
                 f_row,
@@ -409,6 +453,14 @@ class AplicacaoBazar(ctk.CTk):
             ).pack(side="right", padx=5, pady=5)
 
         self.lbl_total_carrinho.configure(text=f"Total: R$ {total:.2f}")
+        self.aplicar_cor_tema(self.scroll_carrinho)
+
+    def aplicar_desconto_venda(self, index_item, selecao):
+        item = self.carrinho[index_item]
+        percentual = 0 if selecao == "Sem desconto" else int(selecao.rstrip("%"))
+        item['desconto_venda'] = percentual
+        item['valor_final'] = round(item['valor_original'] * (1 - percentual / 100), 2)
+        self.atualizar_vista_carrinho()
 
     def abrir_checkout_modal(self):
         if not self.carrinho:
@@ -418,7 +470,8 @@ class AplicacaoBazar(ctk.CTk):
         # Reaproveita a regra centralizada de total do carrinho para manter a
         # lógica sempre consistente entre a tela e a confirmação de pagamento.
         total_compra = self.obter_total_carrinho()
-        JanelaConfirmacaoPagamento(self, total_compra, self.finalizar_venda_carrinho)
+        janela = JanelaConfirmacaoPagamento(self, total_compra, self.finalizar_venda_carrinho)
+        self.aplicar_cor_tema(janela)
 
     def finalizar_venda_carrinho(self, forma_pagamento: str, parcelas: int):
         comprador = self.entry_comprador.get().strip() or "Cliente Geral"
@@ -465,8 +518,23 @@ class AplicacaoBazar(ctk.CTk):
         self.combo_tamanho.pack(anchor="w", pady=(0, 8))
 
         ctk.CTkLabel(self.frame_roupa, text="Estado de Conservação:").pack(anchor="w", pady=(2, 0))
-        self.combo_conservacao = ctk.CTkOptionMenu(self.frame_roupa, values=["Usado - Bom Estado", "Novo com Etiqueta"], width=220)
+        self.combo_conservacao = ctk.CTkOptionMenu(
+            self.frame_roupa,
+            values=["Usado - Bom Estado", "Novo com Etiqueta"],
+            width=220,
+            command=self.atualizar_campo_desconto
+        )
         self.combo_conservacao.pack(anchor="w", pady=(0, 8))
+
+        self.lbl_desconto = ctk.CTkLabel(self.frame_roupa, text="Desconto para peça usada:")
+        self.lbl_desconto.pack(anchor="w", pady=(2, 0))
+        self.combo_desconto = ctk.CTkOptionMenu(
+            self.frame_roupa,
+            values=[f"{percentual}%" for percentual in range(5, 51, 5)],
+            width=120
+        )
+        self.combo_desconto.set("20%")
+        self.combo_desconto.pack(anchor="w", pady=(0, 8))
 
         self.frame_artesanato = ctk.CTkFrame(self.tab_cadastro, fg_color="transparent")
         ctk.CTkLabel(self.frame_artesanato, text="Nome do Doador/Artesão:").pack(anchor="w", pady=(2, 0))
@@ -487,6 +555,16 @@ class AplicacaoBazar(ctk.CTk):
             height=35,
             font=ctk.CTkFont(weight="bold")
         ).pack(anchor="w", padx=15, pady=(15, 0))
+
+        self.atualizar_campo_desconto(self.combo_conservacao.get())
+
+    def atualizar_campo_desconto(self, conservacao):
+        if "Usado" in conservacao:
+            self.lbl_desconto.pack(anchor="w", pady=(2, 0))
+            self.combo_desconto.pack(anchor="w", pady=(0, 8))
+        else:
+            self.lbl_desconto.pack_forget()
+            self.combo_desconto.pack_forget()
 
     def alternar_campos_tipo(self):
         self.frame_roupa.pack_forget()
@@ -529,7 +607,8 @@ class AplicacaoBazar(ctk.CTk):
                 preco_base=preco_base,
                 categoria="Vestuário",
                 tamanho=self.combo_tamanho.get(),
-                conservacao=self.combo_conservacao.get()
+                conservacao=self.combo_conservacao.get(),
+                desconto_percentual=float(self.combo_desconto.get().replace("%", ""))
             )
         elif opcao == "Artesanato":
             doador = self.entry_doador.get().strip() or "Anônimo"
@@ -713,6 +792,44 @@ class AplicacaoBazar(ctk.CTk):
     def mudar_tema(self, novo_tema):
         ctk.set_appearance_mode(novo_tema)
 
+    def mudar_cor_tema(self, nova_cor):
+        self.cor_tema = nova_cor
+        self.aplicar_cor_tema(self)
+
+    def aplicar_cor_tema(self, container):
+        cor_principal, cor_hover, cor_texto = CORES_TEMA[self.cor_tema]
+        cores_destaque = {cores[0] for cores in CORES_TEMA.values()}
+
+        for widget in container.winfo_children():
+            if isinstance(widget, ctk.CTkButton):
+                if widget.cget("fg_color") in cores_destaque:
+                    widget.configure(
+                        fg_color=cor_principal,
+                        hover_color=cor_hover,
+                        text_color=cor_texto
+                    )
+            elif isinstance(widget, ctk.CTkOptionMenu):
+                widget.configure(
+                    button_color=cor_principal,
+                    button_hover_color=cor_hover,
+                    text_color=cor_texto
+                )
+            elif isinstance(widget, ctk.CTkRadioButton):
+                widget.configure(
+                    fg_color=cor_principal,
+                    hover_color=cor_hover,
+                    text_color=cor_texto
+                )
+            elif isinstance(widget, ctk.CTkProgressBar):
+                widget.configure(progress_color=cor_principal)
+            elif isinstance(widget, ctk.CTkTabview):
+                widget.configure(
+                    segmented_button_selected_color=cor_principal,
+                    segmented_button_selected_hover_color=cor_hover
+                )
+
+            self.aplicar_cor_tema(widget)
+
     def carregar_produtos_venda(self):
         """Carrega os produtos com layout flexível para garantir visibilidade dos botões.
 
@@ -730,10 +847,18 @@ class AplicacaoBazar(ctk.CTk):
             return
 
         for reg in registros_disponiveis:
-            item_id, nome, preco, cat, tipo, tam, cons, doador, status = reg
+            item_id, nome, preco, cat, tipo, tam, cons, doador, status, desconto_percentual = reg
 
             if tipo == "Vestuário":
-                obj = Roupa(nome=nome, preco_base=preco, categoria=cat, tamanho=tam, conservacao=cons, id_item=item_id)
+                obj = Roupa(
+                    nome=nome,
+                    preco_base=preco,
+                    categoria=cat,
+                    tamanho=tam,
+                    conservacao=cons,
+                    id_item=item_id,
+                    desconto_percentual=desconto_percentual
+                )
             elif tipo == "Artesanato":
                 obj = Artesanato(nome=nome, preco_base=preco, categoria=cat, doador=doador, id_item=item_id)
             else:
@@ -748,7 +873,13 @@ class AplicacaoBazar(ctk.CTk):
             # Ajuste dinâmico de layout usando wraplength para evitar cortes horizontais
             ctk.CTkLabel(f_item, text=lbl_texto, wraplength=260, justify="left").pack(side="left", padx=10, pady=5, fill="x", expand=True)
 
-            prod_dict = {'id': item_id, 'nome': nome, 'valor_final': preco_final}
+            prod_dict = {
+                'id': item_id,
+                'nome': nome,
+                'valor_original': preco_final,
+                'valor_final': preco_final,
+                'desconto_venda': 0
+            }
             ctk.CTkButton(
                 f_item,
                 text="➕ Carrinho",
@@ -757,6 +888,8 @@ class AplicacaoBazar(ctk.CTk):
                 hover_color="#144870",
                 command=lambda p=prod_dict: self.adicionar_ao_carrinho(p)
             ).pack(side="right", padx=5, pady=5)
+
+        self.aplicar_cor_tema(self.scroll_produtos)
 
     def atualizar_dashboard(self):
         """Atualiza a barra de progresso da meta com base no acumulado de vendas.

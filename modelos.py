@@ -40,14 +40,15 @@ class ItemBazar:
 
 class Roupa(ItemBazar):
     """Subclasse Roupa com regra de desconto para itens usados (Polimorfismo)."""
-    def __init__(self, nome: str, preco_base: float, categoria: str, tamanho: str, conservacao: str, id_item: int = None, status: str = "Disponível"):
+    def __init__(self, nome: str, preco_base: float, categoria: str, tamanho: str, conservacao: str, id_item: int = None, status: str = "Disponível", desconto_percentual: float = 20.0):
         super().__init__(nome, preco_base, categoria, tipo="Vestuário", id_item=id_item, status=status)
         self.tamanho = tamanho
         self.conservacao = conservacao
+        self.desconto_percentual = desconto_percentual
 
     def calcular_preco_final(self) -> float:
         if "Usado" in self.conservacao:
-            return self.preco_base * 0.80  # 20% de desconto
+            return self.preco_base * (1 - self.desconto_percentual / 100)
         return self.preco_base
 
     def __str__(self):
