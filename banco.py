@@ -8,9 +8,34 @@
 #    a consistência do estoque (status = 'Vendido').
 # ==============================================================================
 
+import hashlib
+import os
 import sqlite3
 
 NOME_BANCO = "bazar.db"
+
+PBKDF2_ITERATIONS = 200000
+
+
+def _hash_senha(senha: str) -> str:
+    """Gera um hash seguro a partir da senha do usuário."""
+    salt = os.urandom(16)
+    digest = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return f"{digest.hex()}:{salt.hex()}"
+
+
+def _verificar_senha(senha: str, senha_armazenada: str) -> bool:
+    """Valida uma senha em comparação com o valor armazenado no banco."""
+    if not senha_armazenada:
+        return False
+
+    if ":" not in senha_armazenada:
+        return senha == senha_armazenada
+
+    digest_hex, salt_hex = senha_armazenada.split(":", 1)
+    salt = bytes.fromhex(salt_hex)
+    digest = hashlib.pbkdf2_hmac("sha256", senha.encode("utf-8"), salt, PBKDF2_ITERATIONS)
+    return digest.hex() == digest_hex
 
 def conectar():
     """Abre e retorna uma conexão com o banco de dados SQLite local."""
@@ -89,11 +114,19 @@ def inicializar_banco():
         cursor.execute("ALTER TABLE vendas ADD COLUMN parcelas INTEGER NOT NULL DEFAULT 1")
 
     # Carga Inicial: Cria usuário Administrador caso não exista
-    cursor.execute("SELECT COUNT(*) FROM usuarios")
-    if cursor.fetchone()[0] == 0:
+    cursor.execute("SELECT id, usuario, senha FROM usuarios")
+    usuarios_existentes = cursor.fetchall()
+    for _, usuario, senha_atual in usuarios_existentes:
+        if senha_atual and ":" not in senha_atual:
+            cursor.execute(
+                "UPDATE usuarios SET senha = ? WHERE usuario = ?",
+                (_hash_senha(senha_atual), usuario)
+            )
+
+    if not usuarios_existentes:
         cursor.execute(
             "INSERT INTO usuarios (usuario, senha, nome, cargo) VALUES (?, ?, ?, ?)",
-            ('admin', 'admin123', 'Administrador Principal', 'Admin')
+            ('admin', _hash_senha('admin123'), 'Administrador Principal', 'Admin')
         )
 
     # Carga Inicial: Configuração do Bazar
@@ -112,12 +145,21 @@ def autenticar_usuario(usuario, senha):
     conn = conectar()
     cursor = conn.cursor()
     cursor.execute(
-        "SELECT id, usuario, nome, cargo FROM usuarios WHERE usuario = ? AND senha = ?",
-        (usuario, senha)
+        "SELECT id, usuario, nome, cargo, senha FROM usuarios WHERE usuario = ?",
+        (usuario,)
     )
     user = cursor.fetchone()
     conn.close()
-    return user
+
+    if not user:
+        return None
+
+    _, _, _, _, senha_armazenada = user
+    if not _verificar_senha(senha, senha_armazenada):
+        return None
+
+    return (user[0], user[1], user[2], user[3])
+
 
 def cadastrar_novo_usuario(usuario, senha, nome, cargo) -> bool:
     """Cadastra um novo funcionário tratando login duplicado."""
@@ -126,7 +168,7 @@ def cadastrar_novo_usuario(usuario, senha, nome, cargo) -> bool:
     try:
         cursor.execute(
             "INSERT INTO usuarios (usuario, senha, nome, cargo) VALUES (?, ?, ?, ?)",
-            (usuario, senha, nome, cargo)
+            (usuario, _hash_senha(senha), nome, cargo)
         )
         conn.commit()
         conn.close()
@@ -199,18 +241,37 @@ def registrar_venda_multipla_db(itens_carrinho, comprador: str, forma_pagamento:
     Processa a venda de múltiplos produtos em uma única transação no banco.
     Cada item tem seu status alterado para 'Vendido' e um registro gravado na tabela vendas.
     """
+    if not itens_carrinho:
+        return
+
     conn = conectar()
     cursor = conn.cursor()
-    for item in itens_carrinho:
-        produto_id = item['id']
-        valor_final = item['valor_final']
-        cursor.execute("UPDATE produtos SET status = 'Vendido' WHERE id = ?", (produto_id,))
-        cursor.execute("""
-            INSERT INTO vendas (produto_id, valor_final, comprador, forma_pagamento, parcelas, vendedor_id)
-            VALUES (?, ?, ?, ?, ?, ?)
-        """, (produto_id, valor_final, comprador, forma_pagamento, parcelas, vendedor_id))
-    conn.commit()
-    conn.close()
+
+    try:
+        cursor.execute("BEGIN")
+        for item in itens_carrinho:
+            produto_id = item['id']
+            valor_final = item['valor_final']
+
+            produto = cursor.execute(
+                "SELECT id FROM produtos WHERE id = ? AND status = 'Disponível'",
+                (produto_id,)
+            ).fetchone()
+            if produto is None:
+                raise ValueError(f"Produto {produto_id} não está disponível para venda.")
+
+            cursor.execute("UPDATE produtos SET status = 'Vendido' WHERE id = ?", (produto_id,))
+            cursor.execute("""
+                INSERT INTO vendas (produto_id, valor_final, comprador, forma_pagamento, parcelas, vendedor_id)
+                VALUES (?, ?, ?, ?, ?, ?)
+            """, (produto_id, valor_final, comprador, forma_pagamento, parcelas, vendedor_id))
+
+        conn.commit()
+    except Exception:
+        conn.rollback()
+        raise
+    finally:
+        conn.close()
 
 def obter_total_vendas() -> float:
     """Soma o valor total arrecadado no banco de dados."""

@@ -187,6 +187,11 @@ class AplicacaoBazar(ctk.CTk):
     """
     Classe Principal da Aplicação.
     Gerencia as abas do sistema, estado do carrinho e sincronização do dashboard.
+
+    Observação didática:
+    - Mantém o estado centralizado da aplicação em um único ponto de controle.
+    - A criação de helpers para limpar interfaces e calcular valores reduz a
+      duplicação de lógica e melhora a coerência entre as telas.
     """
     def __init__(self):
         super().__init__()
@@ -203,6 +208,33 @@ class AplicacaoBazar(ctk.CTk):
         self.caminho_logo_atual = ""
 
         self.frame_login = TelaLogin(self, self.iniciar_sistema_principal)
+
+    def limpar_container(self, container):
+        """Centraliza a limpeza de widgets para manter a UI consistente.
+
+        Esse padrão reduz repetição e evita que uma aba fique com widgets antigos
+        após recargas de lista ou alterações no carrinho.
+        """
+        for child in container.winfo_children():
+            child.destroy()
+
+    def obter_total_carrinho(self):
+        """Calcula o total do carrinho em um único ponto, preservando a regra de negócio.
+
+        Quando a lógica de cálculo ficava espalhada, o risco de inconsistência era maior.
+        """
+        return sum(item['valor_final'] for item in self.carrinho)
+
+    def resetar_formulario_produto(self):
+        """Padroniza a limpeza dos campos do cadastro.
+
+        Isso melhora a coesão da interface: o formulário sempre é resetado da mesma forma,
+        independentemente do tipo de produto cadastrado.
+        """
+        self.entry_nome.delete(0, "end")
+        self.entry_preco.delete(0, "end")
+        self.entry_doador.delete(0, "end")
+        self.entry_tipo_custom.delete(0, "end")
 
     def iniciar_sistema_principal(self, usuario: Usuario):
         self.usuario_atual = usuario
@@ -351,8 +383,12 @@ class AplicacaoBazar(ctk.CTk):
         self.carregar_produtos_venda()
 
     def atualizar_vista_carrinho(self):
-        for child in self.scroll_carrinho.winfo_children():
-            child.destroy()
+        """Recarrega a lista do carrinho usando uma rotina única.
+
+        Essa padronização ajuda a manter a UI consistente quando itens são
+        adicionados ou removidos do carrinho.
+        """
+        self.limpar_container(self.scroll_carrinho)
 
         total = 0.0
         for idx, item in enumerate(self.carrinho):
@@ -379,7 +415,9 @@ class AplicacaoBazar(ctk.CTk):
             messagebox.showwarning("Carrinho Vazio", "Adicione pelo menos um produto ao carrinho para vender.")
             return
 
-        total_compra = sum(i['valor_final'] for i in self.carrinho)
+        # Reaproveita a regra centralizada de total do carrinho para manter a
+        # lógica sempre consistente entre a tela e a confirmação de pagamento.
+        total_compra = self.obter_total_carrinho()
         JanelaConfirmacaoPagamento(self, total_compra, self.finalizar_venda_carrinho)
 
     def finalizar_venda_carrinho(self, forma_pagamento: str, parcelas: int):
@@ -464,7 +502,11 @@ class AplicacaoBazar(ctk.CTk):
             self.frame_outros.pack(anchor="w", fill="x", padx=15, pady=0)
 
     def cadastrar_produto(self):
-        """Instancia os objetos aplicando polimorfismo antes da gravação no banco."""
+        """Instancia os objetos aplicando polimorfismo antes da gravação no banco.
+
+        A lógica de criação do objeto mantém a regra de negócio centralizada, e o
+        reset do formulário é reutilizado por um helper para evitar duplicação.
+        """
         nome = self.entry_nome.get().strip()
         preco_str = self.entry_preco.get().strip().replace(",", ".")
 
@@ -508,10 +550,7 @@ class AplicacaoBazar(ctk.CTk):
         banco.salvar_produto(novo_item)
         messagebox.showinfo("Sucesso", f"Item '{nome}' cadastrado!")
 
-        self.entry_nome.delete(0, "end")
-        self.entry_preco.delete(0, "end")
-        self.entry_doador.delete(0, "end")
-        self.entry_tipo_custom.delete(0, "end")
+        self.resetar_formulario_produto()
         self.carregar_produtos_venda()
 
     def montar_aba_funcionarios(self):
@@ -566,8 +605,11 @@ class AplicacaoBazar(ctk.CTk):
             messagebox.showerror("Erro", "O nome de usuário já existe.")
 
     def carregar_lista_funcionarios(self):
-        for child in self.scroll_equipe.winfo_children():
-            child.destroy()
+        """Atualiza a equipe com o mesmo padrão de renovação visual usado nas outras abas.
+
+        Isso fortalece a coesão visual: cada área recarrega sua lista usando a mesma lógica.
+        """
+        self.limpar_container(self.scroll_equipe)
 
         equipe = banco.listar_todos_usuarios()
         for u in equipe:
@@ -587,8 +629,12 @@ class AplicacaoBazar(ctk.CTk):
         self.carregar_historico_vendas()
 
     def carregar_historico_vendas(self):
-        for child in self.scroll_historico.winfo_children():
-            child.destroy()
+        """Recarrega o histórico com a mesma estratégia de atualização visual do resto do app.
+
+        Esse padrão define uma regra clara: todo conteúdo dinâmico é reconstruído em um container
+        limpo antes de ser exibido, reduzindo erros visuais e inconsistências.
+        """
+        self.limpar_container(self.scroll_historico)
 
         vendas = banco.listar_historico_vendas()
         if not vendas:
@@ -659,14 +705,21 @@ class AplicacaoBazar(ctk.CTk):
                 self.lbl_logo_img.configure(image=ctk_img)
             except Exception:
                 self.lbl_logo_img.configure(image=None)
+        else:
+            self.caminho_logo_atual = ""
+            self.lbl_caminho_logo.configure(text="Nenhuma imagem selecionada")
+            self.lbl_logo_img.configure(image=None)
 
     def mudar_tema(self, novo_tema):
         ctk.set_appearance_mode(novo_tema)
 
     def carregar_produtos_venda(self):
-        """Carrega os produtos com layout flexível para garantir visibilidade dos botões."""
-        for child in self.scroll_produtos.winfo_children():
-            child.destroy()
+        """Carrega os produtos com layout flexível para garantir visibilidade dos botões.
+
+        A limpeza do container centraliza a atualização do catálogo e reforça a
+        coesão entre as ações do carrinho e a listagem de produtos.
+        """
+        self.limpar_container(self.scroll_produtos)
 
         registros = banco.listar_produtos_disponiveis()
         ids_carrinho = [item['id'] for item in self.carrinho]
@@ -706,16 +759,24 @@ class AplicacaoBazar(ctk.CTk):
             ).pack(side="right", padx=5, pady=5)
 
     def atualizar_dashboard(self):
-        """Atualiza a barra de progresso da meta com base no acumulado de vendas."""
+        """Atualiza a barra de progresso da meta com base no acumulado de vendas.
+
+        Este ponto é um exemplo claro de regra de negócio centralizada: a UI apenas
+        consulta o total do banco e renderiza o percentual, sem duplicar a lógica em
+        vários trechos do sistema.
+        """
         _, _, meta_banco = banco.obter_configuracoes()
         self.meta_arrecadacao = float(meta_banco)
 
         total_acumulado = banco.obter_total_vendas()
-        porcentagem = (total_acumulado / self.meta_arrecadacao) if self.meta_arrecadacao > 0 else 0.0
+        if self.meta_arrecadacao > 0:
+            porcentagem = max(0.0, min(1.0, total_acumulado / self.meta_arrecadacao))
+            pct_exibida = porcentagem * 100
+        else:
+            porcentagem = 0.0
+            pct_exibida = 0.0
 
-        self.barra_progresso.set(min(1.0, porcentagem))
-        pct_exibida = porcentagem * 100
-
+        self.barra_progresso.set(porcentagem)
         self.lbl_meta_status.configure(
             text=f"R$ {total_acumulado:.2f} / R$ {self.meta_arrecadacao:.2f} ({pct_exibida:.0f}%)"
         )
