@@ -203,8 +203,14 @@ class AplicacaoBazar(ctk.CTk):
     def __init__(self):
         super().__init__()
         self.title("Sistema de Gestão Comercial - Bazar Beneficente")
-        self.geometry("1080x750")
-        self.minsize(900, 650)
+        largura_tela = self.winfo_screenwidth()
+        altura_tela = self.winfo_screenheight()
+        largura_janela = min(1080, max(760, largura_tela - 80))
+        altura_janela = min(750, max(500, altura_tela - 100))
+        pos_x = max(0, (largura_tela - largura_janela) // 2)
+        pos_y = max(0, (altura_tela - altura_janela) // 2)
+        self.geometry(f"{largura_janela}x{altura_janela}+{pos_x}+{pos_y}")
+        self.minsize(min(760, largura_janela), min(500, altura_janela))
 
         # Inicialização do Banco de Dados SQLite
         banco.inicializar_banco()
@@ -259,7 +265,7 @@ class AplicacaoBazar(ctk.CTk):
 
     def montar_sidebar(self):
         """Constrói o menu lateral com informações de progresso da meta e usuário."""
-        self.sidebar = ctk.CTkFrame(self, width=220, corner_radius=0)
+        self.sidebar = ctk.CTkScrollableFrame(self, width=220, corner_radius=0)
         self.sidebar.grid(row=0, column=0, sticky="nsew")
 
         self.lbl_logo_img = ctk.CTkLabel(self.sidebar, text="")
@@ -352,11 +358,11 @@ class AplicacaoBazar(ctk.CTk):
         self.tabview = ctk.CTkTabview(self.main_container)
         self.tabview.pack(fill="both", expand=True)
 
-        self.tab_vendas = self.tabview.add("🛒 Caixa (Multi-Itens)")
-        self.tab_cadastro = self.tabview.add("📦 Cadastrar Produto")
-        self.tab_funcionarios = self.tabview.add("👥 Funcionários")
-        self.tab_historico = self.tabview.add("📊 Histórico de Vendas")
-        self.tab_config = self.tabview.add("⚙️ Configurações")
+        self.tab_vendas = self.tabview.add("🛒 Caixa")
+        self.tab_cadastro = self.tabview.add("📦 Cadastro")
+        self.tab_funcionarios = self.tabview.add("👥 Equipe")
+        self.tab_historico = self.tabview.add("📊 Histórico")
+        self.tab_config = self.tabview.add("⚙️ Ajustes")
 
         self.montar_aba_vendas()
         self.montar_aba_cadastro()
